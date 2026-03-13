@@ -2,19 +2,19 @@ import os
 import smtplib
 from email.message import EmailMessage
 
-from fastapi import FastAPI, HTTPException
-from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, EmailStr, Field
+from flask import Flask, jsonify, request
+from flask_cors import CORS
+from pydantic import BaseModel, EmailStr, Field, ValidationError
 
-app = FastAPI(title="Kelvin Ibeh Portfolio API")
+app = Flask(__name__)
 
-allowed_origins = os.getenv("CORS_ORIGINS", "http://localhost:5173").split(",")
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=[origin.strip() for origin in allowed_origins],
-    allow_credentials=True,
-    allow_methods=["POST"],
-    allow_headers=["*"],
+allowed_origins = [origin.strip() for origin in os.getenv("CORS_ORIGINS", "http://localhost:5173").split(",")]
+CORS(
+    app,
+    origins=allowed_origins,
+    supports_credentials=True,
+    methods=["POST"],
+    allow_headers=["Content-Type"],
 )
 
 
@@ -59,12 +59,19 @@ def send_email(payload: ContactPayload) -> None:
 
 
 @app.post("/api/contact")
-def contact(payload: ContactPayload):
+def contact():
     try:
+        payload = ContactPayload(**(request.get_json(silent=True) or {}))
         send_email(payload)
+    except ValidationError as exc:
+        return jsonify({"detail": exc.errors()}), 422
     except RuntimeError as exc:
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail="Email delivery failed.") from exc
+        return jsonify({"detail": str(exc)}), 500
+    except Exception:
+        return jsonify({"detail": "Email delivery failed."}), 500
 
-    return {"status": "ok"}
+    return jsonify({"status": "ok"})
+
+
+if __name__ == "__main__":
+    app.run(debug=True)
